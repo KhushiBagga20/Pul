@@ -83,6 +83,14 @@ final class StreamConnection {
     /// from a previous connection from affecting the current one.
     private var generation: Int = 0
 
+    // MARK: - One-Shot Callback (M5.0)
+
+    /// Called exactly once when the dummy byte is received from the
+    /// scrcpy server, proving the video socket is accepted and alive.
+    /// Used by ConnectionCoordinator to sequence the control connection.
+    /// Cleared after firing, on disconnect, and on teardown.
+    var onVideoHandshakeReady: (() -> Void)?
+
     // MARK: - Public API
 
     /// Establish a TCP connection to the scrcpy server.
@@ -161,6 +169,9 @@ final class StreamConnection {
     /// proactively from failure/completion handlers so resources
     /// are freed immediately rather than on next connect().
     private func teardownPipeline() {
+        // Clear one-shot callback to prevent stale firing.
+        onVideoHandshakeReady = nil
+
         // Flush renderer first to clear any displayed frame.
         renderer?.flush()
         renderer = nil
@@ -284,7 +295,16 @@ final class StreamConnection {
     private func handleParserEvent(_ event: ScrcpyParserEvent) {
         switch event {
         case .dummyByteReceived:
-            NSLog("PUL Protocol: dummy byte received — connection verified")
+            NSLog("PUL Protocol: dummy byte received — video handshake ready")
+            // Fire the one-shot callback on main thread.
+            // This signals ConnectionCoordinator that the video socket
+            // is accepted and alive — safe to connect the control socket.
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                let callback = self.onVideoHandshakeReady
+                self.onVideoHandshakeReady = nil
+                callback?()
+            }
 
         case .deviceInfoReceived(let info):
             NSLog("PUL Protocol: Device: %@", info.deviceName)

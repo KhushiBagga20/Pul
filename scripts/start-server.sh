@@ -6,7 +6,7 @@
 # Configuration:
 #   - Video:   ENABLED (H.264, default encoder)
 #   - Audio:   DISABLED
-#   - Control: DISABLED
+#   - Control: ENABLED (M5.0)
 #   - Tunnel:  ADB forward (client connects to server)
 #
 # Usage:
@@ -123,7 +123,7 @@ echo "→ Setting up ADB port forwarding (localhost:${LOCAL_PORT} → localabstr
 adb -s "$DEVICE_SERIAL" forward "tcp:${LOCAL_PORT}" "localabstract:${SOCKET_NAME}"
 
 echo "→ Launching scrcpy-server v${SCRCPY_VERSION}..."
-echo "  Config: video=on, audio=off, control=off, tunnel_forward=true"
+echo "  Config: video=on, audio=off, control=on, tunnel_forward=true"
 echo ""
 echo "  The server is now running. Start PUL on your Mac."
 echo "  Press Ctrl+C to stop the server."
@@ -142,7 +142,7 @@ adb -s "$DEVICE_SERIAL" shell \
     "CLASSPATH=${DEVICE_PATH} app_process / com.genymobile.scrcpy.Server ${SCRCPY_VERSION} \
     log_level=info \
     audio=false \
-    control=false \
+    control=true \
     tunnel_forward=true \
     video_bit_rate=2000000 \
     max_size=1920"

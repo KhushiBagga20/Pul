@@ -5,50 +5,71 @@
 //  M0 — Connection status UI
 //  M1 — Protocol info display
 //  M3 — Phone screen rendering
+//  M5.0 — Coordinator + control channel status
+//  M5.1 — Cursor/keyboard control + navigation bar
 //
 
 import SwiftUI
 
 struct ContentView: View {
-    @State private var connection = StreamConnection()
+    @State private var coordinator = ConnectionCoordinator()
+
+    /// Convenience accessors into the coordinator's stream connection.
+    private var stream: StreamConnection { coordinator.stream }
+    private var control: ControlConnection { coordinator.control }
 
     var body: some View {
         VStack(spacing: 0) {
             // Phone screen (M3) — visible when connected and renderer is ready
-            if let renderer = connection.renderer,
-               connection.state == .connected
+            if let renderer = stream.renderer,
+               stream.state == .connected
             {
-                PhoneScreenView(renderer: renderer)
+                PhoneScreenView(renderer: renderer, input: coordinator.input)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black)
+
+                Divider()
+
+                // Navigation bar (M5.1) — the three Android system keys.
+                navigationBar
             }
 
             Divider()
 
             // Status bar — always visible
             HStack(spacing: 16) {
-                // Connection status dot + label
+                // Video connection status dot + label
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(statusColor)
+                        .fill(videoStatusColor)
                         .frame(width: 8, height: 8)
-                    Text(connection.state.rawValue)
+                    Text(stream.state.rawValue)
                         .font(.system(.caption, design: .default))
                 }
 
+                // Control connection status (M5.0)
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(controlStatusColor)
+                        .frame(width: 6, height: 6)
+                    Text("Ctrl")
+                        .font(.system(.caption2, design: .default))
+                        .foregroundStyle(.secondary)
+                }
+
                 // Protocol diagnostics (compact)
-                if let device = connection.deviceName {
+                if let device = stream.deviceName {
                     Text(device)
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
-                if let codec = connection.codecName, connection.videoWidth > 0 {
-                    Text("\(codec) \(connection.videoWidth)×\(connection.videoHeight)")
+                if let codec = stream.codecName, stream.videoWidth > 0 {
+                    Text("\(codec) \(stream.videoWidth)×\(stream.videoHeight)")
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
-                if connection.decodedFrameCount > 0 {
-                    Text("\(connection.decodedFrameCount) frames")
+                if stream.decodedFrameCount > 0 {
+                    Text("\(stream.decodedFrameCount) frames")
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
@@ -56,8 +77,8 @@ struct ContentView: View {
                 Spacer()
 
                 // Bytes received
-                if connection.bytesReceived > 0 {
-                    Text(formatBytes(connection.bytesReceived))
+                if stream.bytesReceived > 0 {
+                    Text(formatBytes(stream.bytesReceived))
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.tertiary)
                 }
@@ -71,26 +92,76 @@ struct ContentView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
 
-            // Error message
-            if let error = connection.errorMessage {
-                Text(error)
+            // Error messages
+            if let error = stream.errorMessage {
+                Text("Video: \(error)")
                     .font(.caption2)
                     .foregroundStyle(.red)
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 6)
+                    .padding(.bottom, 4)
+            }
+            if let error = control.errorMessage {
+                Text("Control: \(error)")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 4)
             }
         }
         .frame(minWidth: 360, idealWidth: 420, minHeight: 400, idealHeight: 910)
     }
 
-    // MARK: - Helpers
+    // MARK: - Navigation Bar (M5.1)
 
-    private var isConnected: Bool {
-        connection.state == .connected || connection.state == .connecting
+    /// Android's three system keys. Disabled until the control channel is up,
+    /// so a press cannot be silently dropped.
+    private var navigationBar: some View {
+        HStack(spacing: 28) {
+            Button(action: { coordinator.input.pressBack() }) {
+                Image(systemName: "chevron.backward")
+            }
+            .help("Back (or right-click the screen)")
+
+            Button(action: { coordinator.input.pressHome() }) {
+                Image(systemName: "circle")
+            }
+            .help("Home (or middle-click the screen)")
+
+            Button(action: { coordinator.input.pressRecents() }) {
+                Image(systemName: "square")
+            }
+            .help("Recent apps")
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(isControlReady ? Color.primary : Color.secondary.opacity(0.4))
+        .disabled(!isControlReady)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
     }
 
-    private var statusColor: Color {
-        switch connection.state {
+    // MARK: - Helpers
+
+    /// True once the control socket is connected and input will land.
+    private var isControlReady: Bool {
+        control.state == .connected
+    }
+
+    private var isConnected: Bool {
+        stream.state == .connected || stream.state == .connecting
+    }
+
+    private var videoStatusColor: Color {
+        switch stream.state {
+        case .disconnected: .gray
+        case .connecting:   .orange
+        case .connected:    .green
+        case .failed:       .red
+        }
+    }
+
+    private var controlStatusColor: Color {
+        switch control.state {
         case .disconnected: .gray
         case .connecting:   .orange
         case .connected:    .green
@@ -100,9 +171,9 @@ struct ContentView: View {
 
     private func toggleConnection() {
         if isConnected {
-            connection.disconnect()
+            coordinator.disconnect()
         } else {
-            connection.connect()
+            coordinator.connect()
         }
     }
 
