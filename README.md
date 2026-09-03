@@ -1,0 +1,244 @@
+# PUL
+
+A native macOS app for mirroring and controlling an Android phone.
+
+PUL doesn't wrap the `scrcpy` client. It reimplements the client side from scratch in Swift — speaking scrcpy's wire protocol directly, decoding H.264 with VideoToolbox, and rendering through `AVSampleBufferDisplayLayer`. The Android side is unmodified upstream `scrcpy-server v4.1`, vendored and pinned by SHA256.
+
+Verified on a Samsung Galaxy S24 Ultra (Android 16), over both USB and Wi-Fi.
+
+---
+
+## What it does
+
+- **Mirror** the phone screen with hardware H.264 decoding
+- **Control** it with your cursor — tap, drag, swipe, scroll, long-press
+- **Type** with your Mac keyboard, including Backspace, Enter, arrows, Escape
+- **Clipboard both ways** — ⌘V pastes into the phone; copying on the phone lands on your Mac pasteboard
+- **Audio** forwarded from the phone to your Mac speakers
+- **Turn the phone's screen off** while mirroring keeps working
+- **Wireless** over Wi-Fi, no cable
+- **Auto-reconnect** — unplug, replug, sleep, wake; it comes back on its own
+
+---
+
+## Requirements
+
+| | |
+|---|---|
+| macOS | 26.5 or later (see [Older macOS](#older-macos)) |
+| Xcode | Required to build |
+| `adb` | `brew install android-platform-tools` |
+| Android | 5.0+ for mirroring; 11+ for audio |
+
+On the phone: **Developer Options → USB Debugging** enabled, and tap **Allow** when prompted.
+
+---
+
+## Quick start
+
+```bash
+git clone https://github.com/KhushiBagga20/Pul.git
+cd Pul
+```
+
+**1. Plug the phone in and start the server:**
+
+```bash
+./scripts/start-server.sh --watch
+```
+
+Leave this running — it's the bridge, not the viewer. `--watch` relaunches it automatically whenever a session ends.
+
+**2. Open `Pul.xcodeproj` in Xcode and press ⌘R.**
+
+**3. Click Connect.**
+
+---
+
+## Going wireless
+
+Bootstrap once over USB:
+
+```bash
+./scripts/connect-wireless.sh
+```
+
+Then unplug the cable and start the server as normal. PUL remembers the device, so later sessions need no cable at all — even if the phone's IP changes.
+
+When you're done, close the debugging port:
+
+```bash
+./scripts/connect-wireless.sh --off
+```
+
+> **Security:** `adb tcpip` makes the phone's debug port reachable by anything on the same network, authenticated only by the existing adb key. Use it on networks you trust, and run `--off` afterwards.
+
+**Wireless feels laggy?** The single biggest factor is which Wi-Fi band your phone is on. A phone on 2.4 GHz talking to a Mac on 5 GHz crosses bands through the router and picks up serious jitter — measured on this setup at **19 ms average with 73 ms spikes**, versus ~4 ms to the router. Put both on the same 5 GHz network before tuning anything else.
+
+---
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Left click / drag | Tap, swipe, long-press |
+| Right click | Back |
+| Middle click | Home |
+| Scroll wheel / trackpad | Scroll |
+| ⌘V | Paste Mac clipboard into the phone |
+| Typing | Text input |
+| `Esc` | Back |
+| `Return` | Enter |
+| `Delete` | Backspace |
+| `↑ ↓ ← →` | D-pad |
+| `Tab`, `Home`, `End` | Tab, Move-home, Move-end |
+
+Other `⌘` shortcuts (⌘Q, ⌘W…) stay with macOS.
+
+The button row under the screen has Back, Home, Recents, Paste, and a screen-off toggle.
+
+---
+
+## Scripts
+
+### `start-server.sh`
+
+```
+-s, --serial SERIAL   Target a specific device
+-w, --watch           Relaunch automatically on replug / session end
+    --bit-rate BPS    Video bitrate (default 2000000)
+    --max-size PX     Longest edge in pixels (default 1920)
+    --max-fps N       Cap capture frame rate (default 60)
+    --low-latency     Preset for laggy links: 1024px, 60fps, 4 Mbps
+    --no-stay-awake   Allow the device to sleep during the session
+    --no-audio        Disable audio (must also be unticked in the app)
+    --audio-codec C   raw (default) | opus | aac | flac
+```
+
+**Tuning for lag:** fewer pixels helps far more than a lower bitrate. Halving `--max-size` quarters what the phone encodes and the Mac decodes. Try `--low-latency` first.
+
+### `connect-wireless.sh`
+
+```
+(no args)                 Bootstrap from USB, auto-detecting the IP
+<ip> | <ip:port>          Connect to a known address
+--pair IP:PORT CODE       Android 11+ pairing, no cable needed
+--off                     Revert to USB-only and close the port
+```
+
+---
+
+## Architecture
+
+```
+Android device
+  └─ scrcpy-server v4.1  (app_process, unmodified upstream)
+       └─ localabstract:scrcpy
+            └─ adb forward  ── USB or TCP/Wi-Fi ──┐
+                                                  ▼
+Mac                                    127.0.0.1:27183
+  ├─ StreamConnection   → ScrcpyVideoParser → H264Decoder → VideoRenderer
+  ├─ AudioConnection    → AudioPlayer (AVAudioEngine)
+  └─ ControlConnection  ⇄ InputController  (touch, keys, clipboard)
+       └─ ConnectionCoordinator sequences all three
+```
+
+~3,700 lines of Swift across 15 files. No third-party dependencies.
+
+**Why the app never changes between USB and Wi-Fi:** PUL always connects to `127.0.0.1:27183`, and `adb forward` carries the bytes over whichever transport the device happens to be attached by. adb hides the difference entirely.
+
+### Source layout
+
+| Path | Role |
+|---|---|
+| `Protocol/` | Wire format — video parser, control and device messages |
+| `Connection/` | The three sockets, plus the coordinator that sequences them |
+| `Decoder/` | H.264 → CVPixelBuffer via VideoToolbox |
+| `Renderer/` | Display layer, and the view that captures mouse/keyboard |
+| `Audio/` | PCM playback |
+| `Input/` | Cursor→touch coordinate mapping and gesture state |
+
+Every wire layout is annotated with the upstream file it was verified against (`control_msg.c`, `device_msg.c`, `Streamer.java`, `DesktopConnection.java`).
+
+### Socket ordering
+
+The server exposes video, audio and control on **one** listening socket and accepts them in a **fixed order**:
+
+```
+video  →  audio  →  control
+```
+
+Only the *first* socket receives the dummy byte and device metadata. `ConnectionCoordinator` therefore connects them in sequence, each step waiting for the previous socket to be accepted.
+
+> This is why the app's audio setting **must match the server's**. If the server runs without audio but the app expects it, the app's "audio" socket becomes the *control* socket and the real control socket is stranded — mirroring works but nothing responds to input. Both default to on.
+
+### Why raw PCM for audio
+
+scrcpy can send Opus, AAC, FLAC or raw. Opus has no native macOS decoder, and AAC needs magic-cookie plumbing built from the stream's `AudioSpecificConfig` that fails in quiet, hard-to-diagnose ways. Raw PCM costs ~1.5 Mbps — nothing on a LAN, where jitter rather than bandwidth is the constraint — and has no decoder to add latency or go wrong.
+
+---
+
+## Troubleshooting
+
+**Wireless stops working after the phone sleeps.**
+Android's Doze stops the phone answering inbound connections. The tell is asymmetry: the phone can still ping your Mac, but not the reverse. Wake the phone and re-run `connect-wireless.sh`. Sessions started with `stay_awake=true` (the default) hold the phone awake while running — the vulnerable window is *before* you connect.
+
+**`adb connect` says "No route to host" but the port is reachable.**
+The adb server caches per-transport state and wedges after a `tcpip` switch. Confirm with `nc -z -v -w 5 <ip> 5555` — if that succeeds, the network is fine and adb is at fault. `connect-wireless.sh` restarts the server automatically; by hand it's `adb kill-server`.
+
+**"Address already in use", or the server won't accept connections.**
+scrcpy allows **one session at a time**, and PUL's auto-reconnect will grab it the moment a server appears. If you're testing with your own client, disconnect PUL first.
+
+**Input stops responding but the picture is fine.**
+Almost always an audio mismatch between the app and the server — see [Socket ordering](#socket-ordering).
+
+**Changes to the app don't seem to take effect.**
+Xcode keeps the previous process alive under the debugger. Press ⌘R to rebuild and relaunch; `kill` won't dislodge an LLDB-held process.
+
+**`xcodebuild` says it "requires Xcode".**
+`xcode-select` is pointing at the Command Line Tools. Override it per-invocation rather than changing the system setting:
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Pul.xcodeproj -scheme Pul build
+```
+
+### Older macOS
+
+The project targets macOS 26.5 because that's what it was developed against, not because of a hard dependency. The lowest realistic target is **macOS 14**, which is where `AVSampleBufferDisplayLayer.sampleBufferRenderer` was introduced. Lower `MACOSX_DEPLOYMENT_TARGET` in build settings and see what the compiler objects to.
+
+---
+
+## Development notes
+
+The app is sandboxed with only `com.apple.security.network.client`. It talks exclusively to `127.0.0.1`, so it needs no other entitlement — and no Local Network permission, since loopback isn't the local network.
+
+`vendor/scrcpy-server-v4.1` is checked in and verified by SHA256 on every launch:
+
+```
+deacb991ed2509715160ffdc7907e47b4160eb30d1566217e9047fd5b8850cae
+```
+
+It comes from the [scrcpy v4.1 release](https://github.com/Genymobile/scrcpy/releases/tag/v4.1). Replacing it means updating the checksum — and re-verifying the wire formats, which are pinned to that version.
+
+### Milestones
+
+| | |
+|---|---|
+| **M0–M4** | TCP transport, protocol parser, H.264 decode, rendering, lifecycle hardening |
+| **M5** | Control channel — cursor, keyboard, navigation |
+| **M6.0–M6.3** | Wireless, latency work, session resilience, clipboard Mac→phone |
+| **M6.4–M6.6** | Clipboard phone→Mac, screen-off, audio |
+
+### Ideas not yet built
+
+Screen recording to MP4 (the encoded H.264 is already in hand, so it muxes without re-encoding), drag-and-drop file push and APK install, pinch-to-zoom via `POINTER_ID_VIRTUAL_FINGER`, aspect-locked window resizing, and an FPS/latency HUD.
+
+---
+
+## Credits
+
+Built on [scrcpy](https://github.com/Genymobile/scrcpy) by Genymobile — PUL uses its server unmodified and implements a native client against its protocol.
+
+## License
+
+No license has been chosen yet. Note that scrcpy itself is Apache 2.0, which applies to the vendored server binary.
