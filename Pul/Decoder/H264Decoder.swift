@@ -2,7 +2,8 @@
 //  H264Decoder.swift
 //  Pul
 //
-//  M2 — H.264 decoding pipeline using VideoToolbox.
+//  M2   — H.264 decoding pipeline using VideoToolbox.
+//  M6.1 — Real-time decode tuning.
 //
 //  Receives raw H.264 Annex-B data from ScrcpyVideoParser,
 //  extracts SPS/PPS from CONFIG packets, creates a
@@ -180,9 +181,35 @@ final class H264Decoder {
             return
         }
 
+        // Latency tuning (M6.1). VideoToolbox defaults favour throughput and
+        // power over responsiveness, which is the wrong trade for mirroring.
+        //
+        // RealTime tells the decoder to emit each frame as soon as it can
+        // rather than batching work. Turning MaximizePowerEfficiency off
+        // stops it from coalescing decodes to save energy. Both are
+        // advisory — a failure here costs latency, not correctness, so it
+        // is logged rather than treated as fatal.
+        let realTimeStatus = VTSessionSetProperty(
+            newSession,
+            key: kVTDecompressionPropertyKey_RealTime,
+            value: kCFBooleanTrue
+        )
+        if realTimeStatus != noErr {
+            NSLog("PUL Decoder: could not set RealTime — %d (continuing)", realTimeStatus)
+        }
+
+        let powerStatus = VTSessionSetProperty(
+            newSession,
+            key: kVTDecompressionPropertyKey_MaximizePowerEfficiency,
+            value: kCFBooleanFalse
+        )
+        if powerStatus != noErr {
+            NSLog("PUL Decoder: could not disable power-efficiency mode — %d (continuing)", powerStatus)
+        }
+
         decompressionSession = newSession
         decodedFrameCount = 0
-        NSLog("PUL Decoder: session created ✓")
+        NSLog("PUL Decoder: session created ✓ (real-time)")
     }
 
     // MARK: - Frame Decoding

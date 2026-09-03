@@ -91,6 +91,18 @@ final class StreamConnection {
     /// Cleared after firing, on disconnect, and on teardown.
     var onVideoHandshakeReady: (() -> Void)?
 
+    /// Called when the link drops without the user asking for it: the
+    /// server exited (scrcpy is one-shot), the cable was pulled, or the
+    /// network died. NOT called by `disconnect()` — a user-initiated
+    /// teardown is not something to recover from.
+    ///
+    /// Deliberately NOT cleared by teardownPipeline(). onVideoHandshakeReady
+    /// is, and that produced a real bug (connect() → disconnect() →
+    /// teardownPipeline() wiped a callback assigned moments earlier). This
+    /// one is assigned once by the owner and must survive every teardown,
+    /// since a teardown is exactly when it needs to fire.
+    var onUnexpectedDisconnect: (() -> Void)?
+
     // MARK: - Public API
 
     /// Establish a TCP connection to the scrcpy server.
@@ -213,6 +225,7 @@ final class StreamConnection {
             connection = nil
             state = .failed
             errorMessage = error.localizedDescription
+            onUnexpectedDisconnect?()
 
         case .cancelled:
             if state != .failed {
@@ -224,8 +237,25 @@ final class StreamConnection {
             state = .connecting
 
         case .waiting(let error):
-            state = .connecting
-            NSLog("PUL StreamConnection: waiting — %@", error.localizedDescription)
+            // MEASURED, not assumed: connecting to a closed port reports
+            // .waiting(ECONNREFUSED) and NEVER .failed — and NWConnection
+            // does not recover on its own when the port later opens (still
+            // .waiting 9s after a listener started). Leaving it waiting
+            // would strand a reconnect forever, which is precisely the
+            // "server came back but PUL didn't" failure.
+            //
+            // The endpoint is always localhost via `adb forward`, where a
+            // real connect is instantaneous, so .waiting means "nothing is
+            // listening yet". Treat it as a failed attempt and let the
+            // owner retry with a fresh NWConnection.
+            NSLog("PUL StreamConnection: waiting — %@ (treating as attempt failure)",
+                  error.localizedDescription)
+            teardownPipeline()
+            connection?.cancel()
+            connection = nil
+            state = .failed
+            errorMessage = error.localizedDescription
+            onUnexpectedDisconnect?()
 
         case .setup:
             break
@@ -266,6 +296,7 @@ final class StreamConnection {
                     self.connection?.cancel()
                     self.connection = nil
                     self.state = .disconnected
+                    self.onUnexpectedDisconnect?()
                 }
                 return
             }
@@ -279,6 +310,7 @@ final class StreamConnection {
                     self.connection = nil
                     self.state = .failed
                     self.errorMessage = error.localizedDescription
+                    self.onUnexpectedDisconnect?()
                 }
                 return
             }

@@ -258,6 +258,21 @@ final class InputController {
         control.send(.injectText(text))
     }
 
+    /// Push text to the device clipboard, optionally pasting it straight
+    /// into whatever field has focus.
+    ///
+    /// Preferred over typeText() for anything non-trivial: INJECT_TEXT is
+    /// capped at 300 bytes and is delivered as synthetic keystrokes, which
+    /// is slow and mangles characters the device keymap cannot produce.
+    /// SET_CLIPBOARD ships the string verbatim in one message.
+    ///
+    /// The caller supplies the text rather than this type reading
+    /// NSPasteboard itself, so the input layer stays free of AppKit.
+    func sendClipboard(_ text: String, paste: Bool = true) {
+        guard !text.isEmpty else { return }
+        control.send(.setClipboard(sequence: 0, paste: paste, text: text))
+    }
+
     // MARK: - Navigation
 
     /// BACK, or wake the device if the screen is off.

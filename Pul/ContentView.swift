@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import AppKit
 
 struct ContentView: View {
     @State private var coordinator = ConnectionCoordinator()
@@ -43,7 +44,9 @@ struct ContentView: View {
                     Circle()
                         .fill(videoStatusColor)
                         .frame(width: 8, height: 8)
-                    Text(stream.state.rawValue)
+                    Text(coordinator.isReconnecting
+                         ? "Reconnecting… (\(coordinator.reconnectAttempt))"
+                         : stream.state.rawValue)
                         .font(.system(.caption, design: .default))
                 }
 
@@ -131,6 +134,13 @@ struct ContentView: View {
                 Image(systemName: "square")
             }
             .help("Recent apps")
+
+            Divider().frame(height: 12)
+
+            Button(action: pasteMacClipboardToPhone) {
+                Image(systemName: "doc.on.clipboard")
+            }
+            .help("Paste Mac clipboard into the phone (⌘V over the screen)")
         }
         .buttonStyle(.plain)
         .font(.system(size: 13, weight: .medium))
@@ -138,6 +148,17 @@ struct ContentView: View {
         .disabled(!isControlReady)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
+    }
+
+    // MARK: - Clipboard (M6.3)
+
+    /// Send the Mac's clipboard to the phone and paste it into the focused
+    /// field. SET_CLIPBOARD is used rather than INJECT_TEXT because the
+    /// latter is capped at 300 bytes and arrives as synthetic keystrokes.
+    private func pasteMacClipboardToPhone() {
+        guard let text = NSPasteboard.general.string(forType: .string),
+              !text.isEmpty else { return }
+        coordinator.input.sendClipboard(text, paste: true)
     }
 
     // MARK: - Helpers
@@ -148,15 +169,21 @@ struct ContentView: View {
     }
 
     private var isConnected: Bool {
-        stream.state == .connected || stream.state == .connecting
+        stream.state == .connected
+            || stream.state == .connecting
+            || coordinator.isReconnecting
     }
 
     private var videoStatusColor: Color {
+        // Amber while retrying, so a dropped link reads as "working on it"
+        // rather than "dead".
+        if coordinator.isReconnecting { return .orange }
+
         switch stream.state {
-        case .disconnected: .gray
-        case .connecting:   .orange
-        case .connected:    .green
-        case .failed:       .red
+        case .disconnected: return .gray
+        case .connecting:   return .orange
+        case .connected:    return .green
+        case .failed:       return .red
         }
     }
 

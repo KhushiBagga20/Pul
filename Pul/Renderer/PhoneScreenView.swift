@@ -186,8 +186,14 @@ final class VideoHostView: NSView {
     // MARK: - Keyboard Input
 
     override func keyDown(with event: NSEvent) {
-        // Let AppKit handle ⌘-shortcuts (⌘Q, ⌘W…) rather than forwarding them.
-        guard !event.modifierFlags.contains(.command) else {
+        if event.modifierFlags.contains(.command) {
+            // ⌘V sends the Mac clipboard to the phone and pastes it into
+            // the focused field. Everything else ⌘-based stays with AppKit
+            // so ⌘Q, ⌘W and friends keep working.
+            if event.charactersIgnoringModifiers?.lowercased() == "v" {
+                pasteMacClipboardToDevice()
+                return
+            }
             super.keyDown(with: event)
             return
         }
@@ -211,6 +217,19 @@ final class VideoHostView: NSView {
 
     /// Swallow key-up so AppKit does not beep at unhandled keys.
     override func keyUp(with event: NSEvent) { }
+
+    /// Read the Mac pasteboard and hand the text to the device.
+    /// Reading NSPasteboard lives here rather than in InputController so
+    /// the input layer stays AppKit-free.
+    func pasteMacClipboardToDevice() {
+        guard let text = NSPasteboard.general.string(forType: .string),
+              !text.isEmpty else {
+            NSLog("PUL Clipboard: nothing text-shaped on the pasteboard")
+            return
+        }
+        NSLog("PUL Clipboard: sending %d chars to device", text.count)
+        inputController?.sendClipboard(text, paste: true)
+    }
 
     /// Map macOS virtual key codes to Android keycodes for the keys that
     /// have no text representation.

@@ -28,6 +28,8 @@ enum ScrcpyControlMessageType: UInt8 {
     case backOrScreenOn          = 4
     case expandNotificationPanel = 5
     case collapsePanels          = 7
+    case getClipboard            = 8
+    case setClipboard            = 9
 }
 
 // MARK: - Pointer IDs
@@ -137,6 +139,14 @@ enum ScrcpyControlMessage {
     /// 2 bytes. BACK when the screen is on, wake when it is off.
     case backOrScreenOn(action: AndroidKeyAction)
 
+    /// 14 + n bytes. Sets the device clipboard, optionally pasting it
+    /// straight into the focused field.
+    ///
+    /// `sequence` is an ack token the server echoes back on a device
+    /// message; 0 means "no acknowledgement wanted", which is what PUL
+    /// uses since it does not read the device channel yet.
+    case setClipboard(sequence: UInt64, paste: Bool, text: String)
+
     /// 1 byte. Pulls down the notification shade.
     case expandNotificationPanel
 
@@ -148,6 +158,10 @@ enum ScrcpyControlMessage {
     /// Upstream caps injected text length.
     /// Source: control_msg.h SC_CONTROL_MSG_INJECT_TEXT_MAX_LENGTH.
     static let maxTextLength = 300
+
+    /// Clipboard payloads are bounded by the overall message size cap
+    /// (SC_CONTROL_MSG_MAX_SIZE) minus this message's 14-byte header.
+    static let maxClipboardTextLength = 262144 - 14
 
     // MARK: Serialisation
 
@@ -189,9 +203,19 @@ enum ScrcpyControlMessage {
 
         case let .injectText(text):
             // [0] type [1..4] utf8_length [5…] utf8_bytes
-            let payload = Self.clipToMaxTextLength(text)
+            let payload = Self.clip(text, toByteLimit: Self.maxTextLength)
             out.reserveCapacity(5 + payload.count)
             out.append(ScrcpyControlMessageType.injectText.rawValue)
+            out.appendBigEndian(UInt32(payload.count))
+            out.append(payload)
+
+        case let .setClipboard(sequence, paste, text):
+            // [0] type [1..8] sequence [9] paste [10..13] utf8_length [14…] utf8
+            let payload = Self.clip(text, toByteLimit: Self.maxClipboardTextLength)
+            out.reserveCapacity(14 + payload.count)
+            out.append(ScrcpyControlMessageType.setClipboard.rawValue)
+            out.appendBigEndian(sequence)
+            out.append(paste ? 1 : 0)
             out.appendBigEndian(UInt32(payload.count))
             out.append(payload)
 
@@ -246,17 +270,18 @@ enum ScrcpyControlMessage {
         return Int16(scaled)
     }
 
-    /// Trim text to the upstream byte limit without splitting a character.
-    private static func clipToMaxTextLength(_ text: String) -> Data {
-        var payload = Data(text.utf8)
-        guard payload.count > maxTextLength else { return payload }
+    /// Trim text to a byte limit without splitting a character.
+    /// The cap is in BYTES, so a multi-byte character must be dropped
+    /// whole rather than cut through the middle of its encoding.
+    static func clip(_ text: String, toByteLimit limit: Int) -> Data {
+        let payload = Data(text.utf8)
+        guard payload.count > limit else { return payload }
 
         var clipped = text
-        while !clipped.isEmpty, Data(clipped.utf8).count > maxTextLength {
+        while !clipped.isEmpty, Data(clipped.utf8).count > limit {
             clipped.removeLast()
         }
-        payload = Data(clipped.utf8)
-        return payload
+        return Data(clipped.utf8)
     }
 }
 

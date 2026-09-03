@@ -2,11 +2,18 @@
 //  VideoRenderer.swift
 //  Pul
 //
-//  M3 — Native rendering of decoded CVPixelBuffers.
+//  M3   — Native rendering of decoded CVPixelBuffers.
+//  M6.1 — Low-latency display path.
 //
-//  Wraps AVSampleBufferDisplayLayer with a CMTimebase for presentation
-//  timing. Accepts CVPixelBuffers from the H264Decoder callback,
-//  wraps them in CMSampleBuffers, and enqueues them for display.
+//  Wraps AVSampleBufferDisplayLayer. Accepts CVPixelBuffers from the
+//  H264Decoder callback, wraps them in CMSampleBuffers, and enqueues
+//  them for immediate display.
+//
+//  LATENCY: every sample carries the DisplayImmediately attachment, so the
+//  layer presents each frame as soon as it dequeues it and ignores
+//  presentation timing entirely. For live mirroring there is nothing to
+//  synchronise against — a frame is already as late as it will ever be by
+//  the time it arrives, so holding it for a PTS only adds delay.
 //
 //  Thread-safe for enqueue() — called from the VideoToolbox callback thread.
 //
@@ -24,6 +31,12 @@ final class VideoRenderer {
     /// Add this as a sublayer (or backing layer) of an NSView.
     let displayLayer: AVSampleBufferDisplayLayer
 
+    // MARK: - Diagnostics
+
+    /// Frames discarded because the layer was not ready. Non-zero means the
+    /// display path is the bottleneck rather than the link.
+    private(set) var droppedFrameCount: Int = 0
+
     // MARK: - Private
 
     private var timebase: CMTimebase?
@@ -35,8 +48,11 @@ final class VideoRenderer {
         displayLayer.videoGravity = .resizeAspect
         displayLayer.backgroundColor = CGColor.black
 
-        // AVSampleBufferDisplayLayer requires a controlTimebase to
-        // know when to present enqueued sample buffers.
+        // A control timebase is still attached so the layer has a coherent
+        // clock, but it is never advanced per frame — DisplayImmediately
+        // bypasses it. Previously this was stepped to each frame's PTS,
+        // which made the clock jump forward on every arrival and could
+        // strand already-queued frames.
         var tb: CMTimebase?
         let status = CMTimebaseCreateWithSourceClock(
             allocator: kCFAllocatorDefault,
@@ -61,16 +77,12 @@ final class VideoRenderer {
     /// The frame is displayed as soon as possible — the timebase is advanced
     /// to the frame's PTS to minimise latency for real-time mirroring.
     func enqueue(pixelBuffer: CVPixelBuffer, pts: CMTime) {
-        // Advance the timebase to this frame's PTS so the layer considers
-        // the frame presentable "now". This gives minimum-latency display
-        // for live screen mirroring.
-        if let tb = timebase {
-            CMTimebaseSetTime(tb, time: pts)
-        }
-
         guard let sampleBuffer = createSampleBuffer(from: pixelBuffer, pts: pts) else {
             return
         }
+
+        // Present as soon as the layer dequeues this sample.
+        Self.markDisplayImmediately(sampleBuffer)
 
         let renderer = displayLayer.sampleBufferRenderer
 
@@ -82,7 +94,29 @@ final class VideoRenderer {
 
         if renderer.isReadyForMoreMediaData {
             renderer.enqueue(sampleBuffer)
+        } else {
+            // The layer is backed up. Dropping is correct for live mirroring —
+            // a stale frame is worth less than the next one — but a rising
+            // count means display, not the network, is the bottleneck.
+            droppedFrameCount += 1
         }
+    }
+
+    /// Attach kCMSampleAttachmentKey_DisplayImmediately so the layer shows
+    /// the frame on dequeue instead of scheduling it against the timebase.
+    private static func markDisplayImmediately(_ sampleBuffer: CMSampleBuffer) {
+        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(
+            sampleBuffer,
+            createIfNecessary: true
+        ), CFArrayGetCount(attachments) > 0 else { return }
+
+        let raw = CFArrayGetValueAtIndex(attachments, 0)
+        let dict = unsafeBitCast(raw, to: CFMutableDictionary.self)
+        CFDictionarySetValue(
+            dict,
+            Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+            Unmanaged.passUnretained(kCFBooleanTrue).toOpaque()
+        )
     }
 
     /// Flush all enqueued frames and reset the timebase.
@@ -90,6 +124,7 @@ final class VideoRenderer {
     func flush() {
         NSLog("PUL Renderer: flushing display layer")
         displayLayer.sampleBufferRenderer.flush(removingDisplayedImage: true) { }
+        droppedFrameCount = 0
         if let tb = timebase {
             CMTimebaseSetTime(tb, time: .zero)
             CMTimebaseSetRate(tb, rate: 1.0)
