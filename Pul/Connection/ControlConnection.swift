@@ -44,6 +44,13 @@ final class ControlConnection {
     private var connection: NWConnection?
     private let queue = DispatchQueue(label: "com.pul.control-connection", qos: .userInitiated)
 
+    /// Parser for device→client messages. Accessed only from `queue`.
+    private var deviceParser: ScrcpyDeviceMessageParser?
+
+    /// Fired on the main thread when the device clipboard changes.
+    /// Assigned once by the owner; never cleared by teardown.
+    var onDeviceClipboard: ((String) -> Void)?
+
     /// Generation counter — same M4 pattern as StreamConnection.
     /// Prevents stale NWConnection callbacks from a previous connection
     /// from affecting the current one.
@@ -68,6 +75,13 @@ final class ControlConnection {
         let nwHost = NWEndpoint.Host(host)
         let nwPort = NWEndpoint.Port(rawValue: port)!
 
+        // Parser runs on `queue`; the generation guard keeps a stale
+        // connection's bytes from reaching the current callback.
+        deviceParser = ScrcpyDeviceMessageParser { [weak self] message in
+            guard let self = self, self.generation == gen else { return }
+            self.handleDeviceMessage(message)
+        }
+
         let connection = NWConnection(host: nwHost, port: nwPort, using: .tcp)
         self.connection = connection
 
@@ -85,6 +99,8 @@ final class ControlConnection {
     func disconnect() {
         connection?.cancel()
         connection = nil
+        deviceParser?.reset()
+        deviceParser = nil
         if state != .failed {
             state = .disconnected
         }
@@ -121,8 +137,9 @@ final class ControlConnection {
             state = .connected
             errorMessage = nil
             NSLog("PUL ControlConnection: connected ✓ (gen %d)", gen)
-            // No handshake — control socket is immediately ready.
-            // Future milestones will start reading device messages here.
+            // No handshake — the control socket is immediately ready.
+            // Start reading device messages (clipboard pushes, acks).
+            startReceiving(generation: gen)
 
         case .failed(let error):
             NSLog("PUL ControlConnection: failed — %@", error.localizedDescription)
@@ -149,6 +166,55 @@ final class ControlConnection {
 
         @unknown default:
             break
+        }
+    }
+
+    // MARK: - Receiving Device Messages (M6.4)
+
+    /// Read continuously until the connection ends. Mirrors
+    /// StreamConnection's loop, including the generation guard that lets a
+    /// stale loop self-terminate after a reconnect.
+    private func startReceiving(generation gen: Int) {
+        guard let connection = connection else { return }
+
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+            guard let self = self, self.generation == gen else { return }
+
+            if let data = data, !data.isEmpty {
+                // Parser is confined to `queue`, which is where this
+                // completion handler already runs.
+                self.deviceParser?.receive(data)
+            }
+
+            if isComplete || error != nil {
+                // The video socket drives reconnection; the control socket
+                // going quiet is reported but not acted on here.
+                if let error = error {
+                    NSLog("PUL ControlConnection: receive error — %@", error.localizedDescription)
+                } else {
+                    NSLog("PUL ControlConnection: server closed the control socket")
+                }
+                return
+            }
+
+            self.startReceiving(generation: gen)
+        }
+    }
+
+    /// Called on `queue` by the parser. Hops to main for UI-visible work.
+    private func handleDeviceMessage(_ message: ScrcpyDeviceMessage) {
+        switch message {
+        case let .clipboard(text):
+            NSLog("PUL ControlConnection: device clipboard changed (%d chars)", text.count)
+            DispatchQueue.main.async { [weak self] in
+                self?.onDeviceClipboard?(text)
+            }
+
+        case let .acknowledgeClipboard(sequence):
+            NSLog("PUL ControlConnection: clipboard ack seq=%llu", sequence)
+
+        case let .uhidOutput(id, data):
+            NSLog("PUL ControlConnection: UHID output id=%d (%d bytes, ignored)", id, data.count)
         }
     }
 }

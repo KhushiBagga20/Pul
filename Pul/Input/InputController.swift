@@ -203,6 +203,8 @@ final class InputController {
     func reset() {
         isPointerDown = false
         heldButtons = []
+        lastSentClipboard = nil
+        isDisplayOn = true
     }
 
     private func sendTouch(
@@ -270,8 +272,18 @@ final class InputController {
     /// NSPasteboard itself, so the input layer stays free of AppKit.
     func sendClipboard(_ text: String, paste: Bool = true) {
         guard !text.isEmpty else { return }
+        lastSentClipboard = text
         control.send(.setClipboard(sequence: 0, paste: paste, text: text))
     }
+
+    /// The last text pushed to the device.
+    ///
+    /// clipboard_autosync means the device echoes our own SET_CLIPBOARD
+    /// straight back as a device message. Without this, pasting Mac→phone
+    /// would immediately rewrite the Mac pasteboard with the same string —
+    /// harmless in the simple case, but it clobbers a pasteboard whose
+    /// richer types (RTF, images) the round trip has flattened to plain text.
+    private(set) var lastSentClipboard: String?
 
     // MARK: - Navigation
 
@@ -283,4 +295,26 @@ final class InputController {
 
     func pressHome()    { pressKey(.home) }
     func pressRecents() { pressKey(.appSwitch) }
+
+    // MARK: - Display Power (M6.5)
+
+    /// Turn the device display off (or back on) without ending the session.
+    /// Mirroring and input keep working while it is off — the phone simply
+    /// stops lighting its own panel, which saves battery and keeps whatever
+    /// you are doing off the physical screen.
+    func setDisplayPower(on: Bool) {
+        isDisplayOn = on
+        control.send(.setDisplayPower(on: on))
+    }
+
+    /// Best-known display state. The device never reports this back, so it
+    /// tracks what PUL last asked for rather than ground truth.
+    private(set) var isDisplayOn = true
+
+    func toggleDisplayPower() { setDisplayPower(on: !isDisplayOn) }
+
+    /// Rotate the device display.
+    func rotateDevice() {
+        control.send(.rotateDevice)
+    }
 }

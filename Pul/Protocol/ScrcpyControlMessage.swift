@@ -30,6 +30,8 @@ enum ScrcpyControlMessageType: UInt8 {
     case collapsePanels          = 7
     case getClipboard            = 8
     case setClipboard            = 9
+    case setDisplayPower         = 10
+    case rotateDevice            = 11
 }
 
 // MARK: - Pointer IDs
@@ -147,6 +149,14 @@ enum ScrcpyControlMessage {
     /// uses since it does not read the device channel yet.
     case setClipboard(sequence: UInt64, paste: Bool, text: String)
 
+    /// 2 bytes. Turns the device display on or off while mirroring
+    /// continues. Off is scrcpy's "turn screen off" — the phone looks
+    /// asleep but still streams and accepts input.
+    case setDisplayPower(on: Bool)
+
+    /// 1 byte. Rotates the device display.
+    case rotateDevice
+
     /// 1 byte. Pulls down the notification shade.
     case expandNotificationPanel
 
@@ -223,6 +233,14 @@ enum ScrcpyControlMessage {
             out.reserveCapacity(2)
             out.append(ScrcpyControlMessageType.backOrScreenOn.rawValue)
             out.append(action.rawValue)
+
+        case let .setDisplayPower(on):
+            out.reserveCapacity(2)
+            out.append(ScrcpyControlMessageType.setDisplayPower.rawValue)
+            out.append(on ? 1 : 0)
+
+        case .rotateDevice:
+            out.append(ScrcpyControlMessageType.rotateDevice.rawValue)
 
         case .expandNotificationPanel:
             out.append(ScrcpyControlMessageType.expandNotificationPanel.rawValue)

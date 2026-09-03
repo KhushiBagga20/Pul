@@ -22,6 +22,7 @@
 
 import Foundation
 import Observation
+import AppKit
 
 /// Coordinates the video (StreamConnection) and control (ControlConnection)
 /// connections to the scrcpy server. Ensures correct socket ordering.
@@ -31,7 +32,15 @@ final class ConnectionCoordinator {
     // MARK: - Connections
 
     let stream = StreamConnection()
+    let audio = AudioConnection()
     let control = ControlConnection()
+
+    /// Whether to open the audio socket. This MUST match the server's
+    /// `audio=` setting: the server accepts video → audio → control in a
+    /// fixed order, so if it was launched without audio, opening a third
+    /// socket would make our "audio" socket the control socket and leave
+    /// the real control socket stranded in the backlog.
+    var audioEnabled = true
 
     // MARK: - Input (M5.1)
 
@@ -52,6 +61,34 @@ final class ConnectionCoordinator {
         stream.onUnexpectedDisconnect = { [weak self] in
             self?.handleUnexpectedDisconnect()
         }
+
+        // Copy-on-phone → paste-on-Mac. Also assigned once and never
+        // cleared, for the same reason as the disconnect hook.
+        control.onDeviceClipboard = { [weak self] text in
+            self?.receiveDeviceClipboard(text)
+        }
+    }
+
+    // MARK: - Clipboard (M6.4)
+
+    /// Number of clipboard pushes accepted from the device. Diagnostics only.
+    private(set) var deviceClipboardCount = 0
+
+    /// Mirror a device clipboard change onto the Mac pasteboard.
+    private func receiveDeviceClipboard(_ text: String) {
+        guard !text.isEmpty else { return }
+
+        // Ignore the echo of our own SET_CLIPBOARD (see lastSentClipboard).
+        if let sent = input.lastSentClipboard, sent == text {
+            NSLog("PUL Clipboard: ignoring echo of our own push")
+            return
+        }
+
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        deviceClipboardCount += 1
+        NSLog("PUL Clipboard: device → Mac (%d chars)", text.count)
     }
 
     // MARK: - Auto-Reconnect (M6.2)
@@ -177,21 +214,47 @@ final class ConnectionCoordinator {
                 return
             }
 
-            // Video handshake complete — now connect control.
-            NSLog("PUL Coordinator: video handshake ready → connecting control (gen %d)", gen)
-
             // The dummy byte is the first proof the link genuinely works,
             // so this is the right place to call the retry sequence done.
             self.reconnectAttempt = 0
             self.isReconnecting = false
 
-            self.control.connect(host: host, port: port)
+            // The server accepts video → audio → control, in that order, on
+            // one listening socket. Each step waits for the previous socket
+            // to be accepted so the assignment can never be transposed.
+            guard self.audioEnabled else {
+                NSLog("PUL Coordinator: video ready → connecting control (audio off, gen %d)", gen)
+                self.control.connect(host: host, port: port)
+                return
+            }
+
+            NSLog("PUL Coordinator: video ready → connecting audio (gen %d)", gen)
+
+            // Fires on success AND on failure, so a refused or unavailable
+            // audio socket can never strand the control socket — losing
+            // audio must not cost us the ability to touch the phone.
+            self.audio.onReady = { [weak self] in
+                guard let self = self, self.generation == gen else {
+                    NSLog("PUL Coordinator: stale audio callback ignored")
+                    return
+                }
+                NSLog("PUL Coordinator: audio socket settled → connecting control (gen %d)", gen)
+                self.control.connect(host: host, port: port)
+            }
+            self.audio.connect(host: host, port: port)
         }
     }
 
     /// Disconnect both connections. User-initiated — disarms auto-reconnect,
     /// so a deliberate Disconnect stays disconnected.
     func disconnect() {
+        // The server restores display power when it exits, but a user-driven
+        // disconnect can leave the phone dark if the server keeps running
+        // (--watch). Ask for it back while the socket is still open.
+        if control.state == .connected, !input.isDisplayOn {
+            input.setDisplayPower(on: true)
+        }
+
         autoReconnectEnabled = false
         cancelPendingReconnect()
         isReconnecting = false
@@ -211,6 +274,8 @@ final class ConnectionCoordinator {
         // Drop any in-flight gesture so a reconnect starts clean.
         input.reset()
 
+        audio.onReady = nil
+        audio.disconnect()
         control.disconnect()
         stream.disconnect()
 

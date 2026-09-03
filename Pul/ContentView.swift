@@ -141,6 +141,14 @@ struct ContentView: View {
                 Image(systemName: "doc.on.clipboard")
             }
             .help("Paste Mac clipboard into the phone (⌘V over the screen)")
+
+            Button(action: { coordinator.input.toggleDisplayPower() }) {
+                Image(systemName: coordinator.input.isDisplayOn
+                      ? "iphone" : "iphone.slash")
+            }
+            .help(coordinator.input.isDisplayOn
+                  ? "Turn the phone's screen off (mirroring keeps working)"
+                  : "Turn the phone's screen back on")
         }
         .buttonStyle(.plain)
         .font(.system(size: 13, weight: .medium))

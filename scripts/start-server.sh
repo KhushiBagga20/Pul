@@ -5,7 +5,7 @@
 #
 # Configuration:
 #   - Video:   ENABLED (H.264, default encoder)
-#   - Audio:   DISABLED
+#   - Audio:   ENABLED (raw PCM s16le, M6.6)
 #   - Control: ENABLED (M5.0)
 #   - Tunnel:  ADB forward (client connects to server)
 #   - Link:    USB or Wi-Fi (adb abstracts the transport away)
@@ -21,6 +21,8 @@
 #       --max-fps N       Cap capture frame rate (default 60)
 #       --low-latency     Preset for laggy links: 1024px, 60fps, 4 Mbps
 #       --no-stay-awake   Allow the device to sleep during the session
+#       --no-audio        Disable audio forwarding (also untick it in PUL)
+#       --audio-codec C   raw (default) | opus | aac | flac
 #
 # WHY --watch EXISTS (unplug/replug and "I have to restart the server"):
 #   A session is torn down by THREE independent things, all outside the
@@ -84,6 +86,12 @@ MAX_FPS="${PUL_MAX_FPS:-60}"
 # beacons — which shows up as latency spikes. scrcpy restores the previous
 # setting when the server exits.
 STAY_AWAKE="${PUL_STAY_AWAKE:-true}"
+# Audio (M6.6). raw = PCM s16le: no decoder needed on the Mac and no decode
+# latency. ~1.5 Mbps, which is nothing on a LAN. MUST stay in step with the
+# app's audioEnabled — the server accepts video → audio → control in a fixed
+# order, so a mismatch transposes the sockets.
+AUDIO="${PUL_AUDIO:-true}"
+AUDIO_CODEC="${PUL_AUDIO_CODEC:-raw}"
 DEVICE_SERIAL="${PUL_SERIAL:-}"
 WATCH=0
 
@@ -106,6 +114,8 @@ while [ $# -gt 0 ]; do
         --max-fps)     MAX_FPS="${2:?--max-fps needs a value}"; shift 2 ;;
         --low-latency) MAX_SIZE=1024; MAX_FPS=60; VIDEO_BIT_RATE=4000000; shift ;;
         --no-stay-awake) STAY_AWAKE=false; shift ;;
+        --no-audio)    AUDIO=false; shift ;;
+        --audio-codec) AUDIO_CODEC="${2:?--audio-codec needs a value}"; shift 2 ;;
         -h|--help)     sed -n '2,60p' "$0"; exit 0 ;;
         -*)            echo "✗ Unknown option: $1" >&2; exit 1 ;;
         *)             SERVER_JAR="$1"; shift ;;
@@ -302,7 +312,7 @@ run_session() {
     adb -s "$DEVICE_SERIAL" forward "tcp:${LOCAL_PORT}" "localabstract:${SOCKET_NAME}" || return 1
 
     echo "→ Launching scrcpy-server v${SCRCPY_VERSION}..."
-    echo "  Config: video=on, audio=off, control=on, tunnel_forward=true, stay_awake=${STAY_AWAKE}"
+    echo "  Config: video=on, audio=${AUDIO}, control=on, tunnel_forward=true, stay_awake=${STAY_AWAKE}"
     echo "  Video:  bit_rate=${VIDEO_BIT_RATE}, max_size=${MAX_SIZE}, max_fps=${MAX_FPS}"
     echo ""
     echo "  The server is now running. Start PUL on your Mac."
@@ -321,7 +331,8 @@ run_session() {
     adb -s "$DEVICE_SERIAL" shell \
         "CLASSPATH=${DEVICE_PATH} app_process / com.genymobile.scrcpy.Server ${SCRCPY_VERSION} \
         log_level=info \
-        audio=false \
+        audio=${AUDIO} \
+        audio_codec=${AUDIO_CODEC} \
         control=true \
         tunnel_forward=true \
         video_bit_rate=${VIDEO_BIT_RATE} \
