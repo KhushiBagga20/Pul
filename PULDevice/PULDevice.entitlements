@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  NOT sandboxed — unlike PUL.
+
+	  Spike M-D0 measured that CGEvent.post() is gated on Accessibility
+	  (TCC) and fails silently without it, in both sandboxed and
+	  unsandboxed builds. Posting synthetic input is the entire point of
+	  this product, so it ships unsandboxed and asks for Accessibility at
+	  runtime.
+
+	  Whether a sandboxed build can post events once granted is untested;
+	  it decides Mac App Store viability, not whether the product works.
+	-->
+	<key>com.apple.security.network.client</key>
+	<true/>
+</dict>
+</plist>

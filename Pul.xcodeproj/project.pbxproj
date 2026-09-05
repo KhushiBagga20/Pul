@@ -8,6 +8,7 @@
 
 /* Begin PBXFileReference section */
 		933D74DA3040604100F2922B /* Pul.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Pul.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA01D0000000000000000001 /* PULDevice.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PULDevice.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -16,10 +17,22 @@
 			path = Pul;
 			sourceTree = "<group>";
 		};
+		AA01D0000000000000000002 /* PULDevice */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PULDevice;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		933D74D73040604100F2922B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA01D0000000000000000005 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -33,6 +46,7 @@
 			isa = PBXGroup;
 			children = (
 				933D74DC3040604100F2922B /* Pul */,
+				AA01D0000000000000000002 /* PULDevice */,
 				933D74DB3040604100F2922B /* Products */,
 			);
 			sourceTree = "<group>";
@@ -41,6 +55,7 @@
 			isa = PBXGroup;
 			children = (
 				933D74DA3040604100F2922B /* Pul.app */,
+				AA01D0000000000000000001 /* PULDevice.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -68,6 +83,28 @@
 			);
 			productName = Pul;
 			productReference = 933D74DA3040604100F2922B /* Pul.app */;
+			productType = "com.apple.product-type.application";
+		};
+		AA01D0000000000000000003 /* PULDevice */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA01D0000000000000000007 /* Build configuration list for PBXNativeTarget "PULDevice" */;
+			buildPhases = (
+				AA01D0000000000000000004 /* Sources */,
+				AA01D0000000000000000005 /* Frameworks */,
+				AA01D0000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				AA01D0000000000000000002 /* PULDevice */,
+			);
+			name = PULDevice;
+			packageProductDependencies = (
+			);
+			productName = PULDevice;
+			productReference = AA01D0000000000000000001 /* PULDevice.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -100,6 +137,7 @@
 			projectRoot = "";
 			targets = (
 				933D74D93040604100F2922B /* Pul */,
+				AA01D0000000000000000003 /* PULDevice */,
 			);
 		};
 /* End PBXProject section */
@@ -112,10 +150,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA01D0000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		933D74D63040604100F2922B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA01D0000000000000000004 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -311,6 +363,64 @@
 			};
 			name = Release;
 		};
+		AA01D0000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PULDevice/PULDevice.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TKL8XUNNC3;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.khushi.PULDevice;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AA01D0000000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PULDevice/PULDevice.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TKL8XUNNC3;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.khushi.PULDevice;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -328,6 +438,15 @@
 			buildConfigurations = (
 				933D74E63040604200F2922B /* Debug */,
 				933D74E73040604200F2922B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA01D0000000000000000007 /* Build configuration list for PBXNativeTarget "PULDevice" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA01D0000000000000000008 /* Debug */,
+				AA01D0000000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
