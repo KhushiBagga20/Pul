@@ -18,3 +18,9 @@ DerivedData/
 Packages/
 Package.pins
 Package.resolved
+
+# Android
+local.properties
+.gradle/
+Android/**/build/
+*.apk

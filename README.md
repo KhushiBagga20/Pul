@@ -1,5 +1,24 @@
 # PUL
 
+Two native macOS apps that turn an Android phone into part of your Mac.
+
+| | | |
+|---|---|---|
+| **PUL** | See it. Control it. Interact with it. | Screen mirroring and input |
+| **[PUL Device](PULDevice/README.md)** | Use it. Extend it. Map it. | Trackpad, sensors, camera, haptics |
+
+They are siblings, not alternatives — both can be connected at once. They
+share a philosophy and will eventually share a transport core, but they
+have separate targets, separate entitlements, and separate product
+experiences.
+
+This README covers **PUL**. For PUL Device, see
+**[PULDevice/README.md](PULDevice/README.md)**.
+
+---
+
+## PUL
+
 A native macOS app for mirroring and controlling an Android phone.
 
 PUL doesn't wrap the `scrcpy` client. It reimplements the client side from scratch in Swift — speaking scrcpy's wire protocol directly, decoding H.264 with VideoToolbox, and rendering through `AVSampleBufferDisplayLayer`. The Android side is unmodified upstream `scrcpy-server v4.1`, vendored and pinned by SHA256.
@@ -145,6 +164,12 @@ Mac                                    127.0.0.1:27183
 
 ~3,700 lines of Swift across 15 files. No third-party dependencies.
 
+`Pul.xcodeproj` builds two targets: **Pul** (this app, sandboxed) and
+**PULDevice** (the sibling, unsandboxed because it must post `CGEvent`s).
+Nothing in `Pul/` is shared with PUL Device today — see
+[PULDevice/README.md](PULDevice/README.md) for why the shared core was
+deliberately deferred rather than extracted up front.
+
 **Why the app never changes between USB and Wi-Fi:** PUL always connects to `127.0.0.1:27183`, and `adb forward` carries the bytes over whichever transport the device happens to be attached by. adb hides the difference entirely.
 
 ### Source layout
@@ -228,6 +253,7 @@ It comes from the [scrcpy v4.1 release](https://github.com/Genymobile/scrcpy/rel
 | **M5** | Control channel — cursor, keyboard, navigation |
 | **M6.0–M6.3** | Wireless, latency work, session resilience, clipboard Mac→phone |
 | **M6.4–M6.6** | Clipboard phone→Mac, screen-off, audio |
+| **M-D0–M-D7** | [PUL Device](PULDevice/README.md) — sibling product: trackpad, sensors, haptics, physical controls, camera |
 
 ### Ideas not yet built
 
@@ -241,4 +267,8 @@ Built on [scrcpy](https://github.com/Genymobile/scrcpy) by Genymobile — PUL us
 
 ## License
 
-No license has been chosen yet. Note that scrcpy itself is Apache 2.0, which applies to the vendored server binary.
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Apache 2.0 matches the license of the vendored `scrcpy-server` binary, so the
+project and its one redistributed dependency sit under the same terms. It also
+carries an explicit patent grant, which a bare MIT licence does not.
