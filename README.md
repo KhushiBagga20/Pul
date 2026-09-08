@@ -63,10 +63,16 @@ cd Pul
 **1. Plug the phone in and start the server:**
 
 ```bash
-./scripts/start-server.sh --watch
+./start.sh
 ```
 
-Leave this running — it's the bridge, not the viewer. `--watch` relaunches it automatically whenever a session ends.
+Leave this running — it's the bridge, not the viewer. `start.sh` runs `start-server.sh --watch`, which relaunches automatically whenever a session ends.
+
+If you've set up the `pul` shell alias (see [start.sh](#startsh) below), you can run this from anywhere:
+
+```bash
+pul
+```
 
 **2. Open `Pul.xcodeproj` in Xcode and press ⌘R.**
 
@@ -119,6 +125,28 @@ The button row under the screen has Back, Home, Recents, Paste, and a screen-off
 ---
 
 ## Scripts
+
+### `start.sh`
+
+Top-level convenience wrapper. Resolves its own path so it works from any working directory, and delegates to `scripts/start-server.sh --watch`. Any extra flags are passed through.
+
+```bash
+./start.sh                  # default: --watch enabled
+./start.sh --low-latency    # pass any start-server.sh flag
+```
+
+**Shell alias (`pul`):** add a one-liner to `~/.zshrc` so you can type `pul` from any terminal:
+
+```bash
+alias pul="/path/to/Pul/start.sh"
+```
+
+Then `source ~/.zshrc` (or open a new terminal) and run:
+
+```bash
+pul
+pul --low-latency
+```
 
 ### `start-server.sh`
 
