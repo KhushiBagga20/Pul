@@ -9,6 +9,10 @@
   An abstract socket would have avoided this permission, but SELinux
   prevents adbd from reaching one owned by an installed app — measured,
   not assumed. PULServer.kt's header has the detail.
+
+  The :link module (PUL Link) adds its own permissions — see
+  Android/PULLink/src/main/AndroidManifest.xml. It only makes outbound
+  connections; the listener above stays loopback-only.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 

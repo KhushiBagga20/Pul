@@ -15,3 +15,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "PULDevice"
 include(":app")
+
+// Shared with PUL — see Android/PULLink/build.gradle.kts.
+include(":link")
+project(":link").projectDir = file("../PULLink")

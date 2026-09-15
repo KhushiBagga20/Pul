@@ -50,6 +50,28 @@ struct PULDeviceView: View {
         .onReceive(trustTimer) { _ in
             session.pointer.refreshTrust()
         }
+        // PUL Link opens puldevice://connect when PUL Device is opened on
+        // the phone. Route it to this window rather than opening another.
+        .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        .onOpenURL(perform: handleLinkURL)
+    }
+
+    // MARK: - PUL Link
+
+    /// puldevice://connect — the phone app is open and PUL Link has armed
+    /// the forward. A live or retrying session is left alone.
+    private func handleLinkURL(_ url: URL) {
+        guard url.scheme == "puldevice" else { return }
+        let idle = (session.state == .disconnected || session.state == .failed)
+            && !session.isReconnecting
+        switch url.host {
+        case "connect":
+            if idle { session.connect() }
+        case "disconnect":
+            if !idle { session.disconnect() }
+        default:
+            break
+        }
     }
 
     // MARK: - Header
@@ -149,7 +171,7 @@ struct PULDeviceView: View {
             }
 
             if session.state == .disconnected || session.state == .failed {
-                Text("Run `scripts/pul-device-forward.sh`, then open PUL Device on your phone.")
+                Text("Open PUL Device on your phone — with PUL Link running, this Mac connects by itself. Without PUL Link, run `scripts/pul-device-forward.sh` and press Connect.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

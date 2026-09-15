@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Merged with the generated Info.plist. Only keys the INFOPLIST_KEY_*
+	  build settings cannot express live here.
+
+	  _pul-link._tcp is what PUL Link advertises for the phone apps.
+	  _adb-tls-connect / _adb-tls-pairing are what adb browses for when
+	  finding a phone with Wireless debugging on.
+	-->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_pul-link._tcp</string>
+		<string>_adb-tls-connect._tcp</string>
+		<string>_adb-tls-pairing._tcp</string>
+	</array>
+</dict>
+</plist>

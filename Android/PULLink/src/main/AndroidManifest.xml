@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Merged into both phone apps.
+
+  INTERNET / ACCESS_NETWORK_STATE: finding PUL Link on the local network
+  (NsdManager) and the one outbound TCP connection to it. Nothing here
+  listens.
+
+  WRITE_SECURE_SETTINGS cannot be granted by the user or the Play Store —
+  only over adb (`pm grant`), which PUL Link does automatically the first
+  time a link succeeds. It is used for exactly one thing: switching
+  Wireless debugging back on when the app opens, so adb over Wi-Fi survives
+  reboots and network changes without a cable. See WirelessDebugging.kt.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+</manifest>

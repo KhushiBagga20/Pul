@@ -8,6 +8,9 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import com.khushi.pul.link.LinkClient
+import com.khushi.pul.link.LinkDialogs
+import com.khushi.pul.link.LinkProtocol
 
 /**
  * The phone-side app: a status header, a trackpad, a click bar, and a
@@ -22,8 +25,11 @@ import android.widget.LinearLayout
  * The screen is held awake while the app is up — a trackpad that sleeps
  * under your hand is not a trackpad. Because the display must be on for
  * the app to be usable at all, Doze never enters the picture.
+ *
+ * Opening the app also asks PUL Link on the Mac to arm the forward and open
+ * PUL Device there, so neither a terminal nor a Connect click is needed.
  */
-class MainActivity : Activity() {
+class MainActivity : Activity(), LinkClient.Listener {
 
     private companion object { const val REQ_CAMERA = 1001 }
 
@@ -38,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var haptics: Haptics
     private lateinit var camera: CameraStreamer
     private var server: PULServer? = null
+    private lateinit var link: LinkClient
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,6 +119,40 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         startServer()
+        link = LinkClient(this, LinkProtocol.PRODUCT_DEVICE, this)
+    }
+
+    // MARK: - PUL Link
+
+    override fun onStart() {
+        super.onStart()
+        // The listener is already up (onCreate), so the Mac's first connect
+        // attempt after the wake finds it. Skip while a Mac is attached.
+        if (server?.writer == null) link.wake()
+    }
+
+    override fun onStatus(status: LinkClient.Status) {
+        // Once the Mac has connected, the header belongs to the session.
+        if (server?.writer != null) return
+        header.subtitle = when (status) {
+            is LinkClient.Status.Searching -> "Finding your Mac…"
+            is LinkClient.Status.Pairing -> "Pairing with ${status.macName}…"
+            is LinkClient.Status.Working -> "Starting on ${status.macName}…"
+            is LinkClient.Status.Ready -> "Connecting to ${status.macName}…"
+            is LinkClient.Status.Failed -> when (status.failure.code) {
+                // PUL Device still works without PUL Link (manual adb
+                // forward), so not finding it is not worth a dialog.
+                "not_found", "cancelled" -> "Waiting for your Mac"
+                else -> {
+                    LinkDialogs.failure(this, status.failure) { link.wake() }
+                    "Waiting for your Mac"
+                }
+            }
+        }
+    }
+
+    override fun onPairingCode(macName: String, retry: Boolean, submit: (String?) -> Unit) {
+        LinkDialogs.pairingCode(this, macName, retry, submit)
     }
 
     private fun startServer() {
@@ -254,6 +295,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        link.cancel()
         camera.stop()
         sensors.stop()
         server?.stop()

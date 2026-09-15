@@ -112,6 +112,27 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 360, idealWidth: 420, minHeight: 400, idealHeight: 910)
+        // PUL Link opens pul://connect when PUL is opened on the phone.
+        // Route it to this window rather than letting SwiftUI open another.
+        .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        .onOpenURL(perform: handleLinkURL)
+    }
+
+    // MARK: - PUL Link
+
+    /// pul://connect — the phone asked for mirroring and PUL Link has the
+    /// server up. Already connected (or retrying) is left alone, so a
+    /// second tap on the phone cannot interrupt a live session.
+    private func handleLinkURL(_ url: URL) {
+        guard url.scheme == "pul" else { return }
+        switch url.host {
+        case "connect":
+            if !isConnected { coordinator.connect() }
+        case "disconnect":
+            if isConnected { coordinator.disconnect() }
+        default:
+            break
+        }
     }
 
     // MARK: - Navigation Bar (M5.1)

@@ -35,6 +35,9 @@ android {
     }
 }
 
-// No dependencies. The app is a socket, a canvas and three system
-// services — androidx would be weight with nothing to carry.
-dependencies { }
+// No third-party dependencies. The app is a socket, a canvas and three
+// system services — androidx would be weight with nothing to carry. :link is
+// this repo's own PUL Link client, shared with the PUL app.
+dependencies {
+    implementation(project(":link"))
+}

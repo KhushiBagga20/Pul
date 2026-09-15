@@ -57,6 +57,13 @@ On the Mac: **Accessibility permission** — see below, it fails silently withou
 
 ## Quick start
 
+**With PUL Link** (recommended): follow the one-time setup in the
+[main README](../README.md#pul-link--start-from-the-phone). After that,
+opening PUL Device on the phone arms the forward and opens PUL Device on the
+Mac, connected — steps 2–4 below happen by themselves.
+
+**Manually:**
+
 **1. Build and install the phone app:**
 
 ```bash

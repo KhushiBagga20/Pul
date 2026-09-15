@@ -6,6 +6,7 @@ Two native macOS apps that turn an Android phone into part of your Mac.
 |---|---|---|
 | **PUL** | See it. Control it. Interact with it. | Screen mirroring and input |
 | **[PUL Device](PULDevice/README.md)** | Use it. Extend it. Map it. | Trackpad, sensors, camera, haptics |
+| **[PUL Link](#pul-link--start-from-the-phone)** | Open it on the phone. | Menu-bar helper that starts either one when its phone app opens |
 
 They are siblings, not alternatives — both can be connected at once. They
 share a philosophy and will eventually share a transport core, but they
@@ -53,7 +54,61 @@ On the phone: **Developer Options → USB Debugging** enabled, and tap **Allow**
 
 ---
 
-## Quick start
+## PUL Link — start from the phone
+
+Open **PUL** (or **PUL Device**) on the phone, and the Mac follows: adb connects over Wi-Fi, the server starts, and the matching Mac app opens and connects. No terminal, no cable, no Connect button.
+
+```
+phone app opens
+  └─ finds PUL Link on the Wi-Fi (Bonjour _pul-link._tcp, or last-known address)
+       └─ authenticated "wake" ─────────────►  PUL Link (menu bar, Mac)
+                                                 ├─ adb connect  (Wireless debugging via mDNS, or tcpip 5555)
+                                                 ├─ PUL:        push + launch scrcpy-server, open pul://connect
+                                                 └─ PUL Device: adb forward 2740, open puldevice://connect
+```
+
+There are two phone apps: `Android/PUL` (new — a one-screen remote that starts mirroring) and `Android/PULDevice` (the trackpad, which now wakes the Mac on open too). Both use the shared `Android/PULLink` module.
+
+### One-time setup
+
+**1. Build and run PUL Link, PUL and PUL Device once from Xcode** (schemes `PULLink`, `Pul`, `PULDevice`), so macOS knows where they are. PUL Link lives in the menu bar; turn on **Open at login** there. Allow **Local Network** access when macOS asks.
+
+**2. Install the phone apps:**
+
+```bash
+export JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home
+(cd Android/PUL && ./gradlew assembleDebug) && adb install -r Android/PUL/app/build/outputs/apk/debug/app-debug.apk
+(cd Android/PULDevice && ./gradlew assembleDebug) && adb install -r Android/PULDevice/app/build/outputs/apk/debug/app-debug.apk
+```
+
+**3. Pair.** In the PUL Link menu choose **Pair a Phone…**:
+
+- *Wireless debugging* — on the phone, **Developer options → Wireless debugging → Pair device with QR code**, and scan the QR. Once per phone; it survives reboots. (A phone already authorised over USB can skip this.)
+- *Phone apps* — open PUL and PUL Device on the phone and type the six-digit code. One code works for both while the window is open.
+
+That's it. From then on, opening either app on the phone is the whole workflow.
+
+### Why this fixes flaky wireless
+
+- **No more USB after a reboot.** `adb tcpip 5555` is forgotten on every restart. Wireless debugging keeps its pairing, and the phone apps switch it back on themselves when they open — PUL Link grants them `WRITE_SECURE_SETTINGS` over adb after the first successful link.
+- **No more stale IPs.** The phone reports where it is; PUL Link finds the random Wireless-debugging port through adb's own mDNS, with `ip:5555` as a fallback.
+- **No more Doze drops before connecting.** The phone initiates, so it is awake by definition.
+
+### Security
+
+PUL Link listens on the LAN (port 27190), so every command carries an HMAC-SHA256 proof over a per-connection nonce, keyed by a 256-bit secret handed out at pairing. Captured commands can't be replayed, and the secret never crosses the wire after pairing. Pairing codes expire after three minutes and lock after five misses. What a verified command can do is fixed: connect adb to the requesting phone's address, start a server, open a Mac app — adb's own key authorisation still guards everything that touches the phone. PUL itself stays sandboxed and loopback-only.
+
+Wire format and trust model: [`PULLink/Protocol/LinkProtocol.swift`](PULLink/Protocol/LinkProtocol.swift).
+
+### Known limitations
+
+- On some networks adb's built-in mDNS browser does not list the phone even though macOS Bonjour does (`dns-sd -B _adb-tls-connect._tcp`). PUL Link relies on `adb mdns services`, so the wake then ends with "couldn't reach adb". Workaround: connect once by hand with `adb connect <ip>:<port>`.
+- A phone attached over USB is not used by the wake; PUL Link only looks for a Wi-Fi transport.
+- On Samsung phones with a Secure Folder profile, the automatic `pm grant` may fail; grant it by hand with `adb shell pm grant --user 0 com.khushi.pul android.permission.WRITE_SECURE_SETTINGS`.
+
+---
+
+## Quick start (manual, without PUL Link)
 
 ```bash
 git clone https://github.com/KhushiBagga20/Pul.git
@@ -192,8 +247,10 @@ Mac                                    127.0.0.1:27183
 
 ~3,700 lines of Swift across 15 files. No third-party dependencies.
 
-`Pul.xcodeproj` builds two targets: **Pul** (this app, sandboxed) and
-**PULDevice** (the sibling, unsandboxed because it must post `CGEvent`s).
+`Pul.xcodeproj` builds three targets: **Pul** (this app, sandboxed),
+**PULDevice** (the sibling, unsandboxed because it must post `CGEvent`s), and
+**PULLink** (the menu-bar helper, unsandboxed because it runs adb; it bundles
+`vendor/scrcpy-server-v4.1` and checks its SHA256 before every push).
 Nothing in `Pul/` is shared with PUL Device today — see
 [PULDevice/README.md](PULDevice/README.md) for why the shared core was
 deliberately deferred rather than extracted up front.
@@ -232,6 +289,12 @@ scrcpy can send Opus, AAC, FLAC or raw. Opus has no native macOS decoder, and AA
 ---
 
 ## Troubleshooting
+
+**The phone app says it can't find your Mac.**
+Check PUL Link is running (menu-bar icon), both devices are on the same Wi-Fi, and macOS Local Network access is allowed for PUL Link (System Settings → Privacy & Security → Local Network). Networks with client isolation block this, as they block adb.
+
+**"Your Mac couldn't reach adb on this phone."**
+Wireless debugging is off and the app doesn't yet have permission to turn it on. Tap **Open Developer options** in the app and switch it on once; after the first successful link the app keeps it on by itself. `adb mdns services` on the Mac should list the phone.
 
 **Wireless stops working after the phone sleeps.**
 Android's Doze stops the phone answering inbound connections. The tell is asymmetry: the phone can still ping your Mac, but not the reverse. Wake the phone and re-run `connect-wireless.sh`. Sessions started with `stay_awake=true` (the default) hold the phone awake while running — the vulnerable window is *before* you connect.
@@ -282,6 +345,7 @@ It comes from the [scrcpy v4.1 release](https://github.com/Genymobile/scrcpy/rel
 | **M6.0–M6.3** | Wireless, latency work, session resilience, clipboard Mac→phone |
 | **M6.4–M6.6** | Clipboard phone→Mac, screen-off, audio |
 | **M-D0–M-D7** | [PUL Device](PULDevice/README.md) — sibling product: trackpad, sensors, haptics, physical controls, camera |
+| **M7** | PUL Link — start from the phone: menu-bar helper, PUL phone app, Wireless debugging kept on, paired HMAC wake |
 
 ### Ideas not yet built
 
